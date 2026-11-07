@@ -8,6 +8,8 @@ export function publicLibrary(library: Library): Library {
     photos: library.photos.filter(p => !p.demo && (!p.status || p.status === "ready")).map(p => ({
       id: p.id, album: p.album, filename: p.filename, alt: p.alt,
       width: p.width, height: p.height, takenAt: p.takenAt, status: "ready",
+      // Marks a real hosted photo: its src may be a signed variant URL, never the original.
+      storage: p.storage ?? "binding",
       src: `/api/library/photo/${encodeURIComponent(p.id)}?variant=preview`,
       preview: `/api/library/photo/${encodeURIComponent(p.id)}?variant=thumbnail`,
     })),

@@ -26,6 +26,9 @@ export async function shareReadyDownload(): Promise<SaveResult> {
 }
 
 const prepared = new Map<string, { file?: File; promise: Promise<File> }>();
+// Bundled demo photos only. Hosted photos (even guest ones whose src is a signed
+// R2 preview URL) must always download through the original endpoint.
+function staticSource(photo: Photo & Partial<LibraryPhoto>) { return !photo.key && !photo.pipeline && !photo.storage && !photo.src.startsWith("/api/"); }
 function mobileDevice() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
 async function fetchImageFile(url: string, filename: string, photoId?: string) {
   const response = photoId ? await fetchOriginal(url, photoId) : await fetch(url);
@@ -40,7 +43,7 @@ export function preparePreviewDownload(photo: Photo & Partial<LibraryPhoto>) {
   if (existing) return existing.promise;
   // Only keep the current and previous original, not an entire album.
   while (prepared.size >= 2) prepared.delete(prepared.keys().next().value!);
-  const url = !photo.key && !photo.pipeline && !photo.src.startsWith("/api/") ? photo.src : getOriginalDownloadEndpoint(photo.id);
+  const url = staticSource(photo) ? photo.src : getOriginalDownloadEndpoint(photo.id);
   const entry: { file?: File; promise: Promise<File> } = { promise: fetchImageFile(url, photo.filename || `wedding-moment-${photo.id}.jpg`) };
   prepared.set(photo.id, entry);
   entry.promise.then(file => { entry.file = file; }, () => { if (prepared.get(photo.id) === entry) prepared.delete(photo.id); });
@@ -65,7 +68,7 @@ export async function downloadOriginal(photo: Photo & Partial<LibraryPhoto>): Pr
     return shareFile(await cached.promise);
   }
   const filename = photo.filename || `wedding-moment-${photo.id}.jpg`;
-  if (!photo.key && !photo.pipeline && !photo.src.startsWith("/api/")) return savePhotoToDevice(photo.src, filename);
+  if (staticSource(photo)) return savePhotoToDevice(photo.src, filename);
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   // Fetch the same-origin stream immediately on mobile. Avoid a ticket round
   // trip followed by a blocked cross-origin request before fetching it again.

@@ -6,6 +6,7 @@ import type { Photo } from "@/lib/mock-data";
 import { getPhotoPreviewUrl, imageFallback } from "@/lib/photo-urls";
 import { readFavorites, writeFavorites } from "@/lib/favorites";
 import { downloadOriginal, preparePreviewDownload } from "@/lib/save-photo";
+import { hasHostedOriginal, loadOriginalForView } from "@/lib/original-view";
 import { ReadyDownload } from "@/components/ready-download";
 
 export function PhotoViewer({ photos, index, onIndex }: { photos: Photo[]; index: number | null; onIndex: (index: number | null) => void }) {
@@ -62,6 +63,19 @@ export function PhotoViewer({ photos, index, onIndex }: { photos: Photo[]; index
     return () => { el.removeEventListener("wheel", wheel); resize.disconnect(); pointers.current.clear(); swipe.current = null; stage.current = null; };
   }, [apply, zoomAt]);
   const photo = index === null ? null : photos[index];
+  const photoId = photo?.id, hostedOriginal = !!photo && hasHostedOriginal(photo);
+  const [sharp, setSharp] = useState<{ id: string; url: string } | null>(null);
+  // Show the fast preview first, then swap in the full-resolution original once
+  // it has fully downloaded. The short delay skips photos swiped past quickly.
+  useEffect(() => {
+    if (!photoId || !hostedOriginal) return;
+    const controller = new AbortController();
+    const id = photoId;
+    const timer = setTimeout(() => {
+      loadOriginalForView(id, controller.signal).then(url => { if (!controller.signal.aborted) setSharp({ id, url }); }, () => undefined);
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [photoId, hostedOriginal]);
   useEffect(() => { if (photo) void preparePreviewDownload(photo).catch(() => undefined); }, [photo]);
   useEffect(() => {
     if (index === null || photos.length < 2) return;
@@ -140,7 +154,7 @@ export function PhotoViewer({ photos, index, onIndex }: { photos: Photo[]; index
         }}
         onPointerCancel={e => { pointers.current.delete(e.pointerId); swipe.current = null; setDragDown(0); }}
         onLostPointerCapture={e => { pointers.current.delete(e.pointerId); swipe.current = null; setDragDown(0); }}>
-        {photo && <img key={photo.id} src={getPhotoPreviewUrl(photo)} onError={imageFallback(photo, "preview")} alt={photo.alt} draggable={false} onLoad={() => apply({ ...transform.current })} style={{ transition: "none", transform: `translate(${offset.x}px, ${offset.y + dragDown}px) scale(${scale})` }} />}
+        {photo && <img key={photo.id} src={sharp?.id === photo.id ? sharp.url : getPhotoPreviewUrl(photo)} onError={sharp?.id === photo.id ? undefined : imageFallback(photo, "preview")} alt={photo.alt} draggable={false} onLoad={() => apply({ ...transform.current })} style={{ transition: "none", transform: `translate(${offset.x}px, ${offset.y + dragDown}px) scale(${scale})` }} />}
       </div>
       {photos.length > 1 && <><button className="viewer-prev" aria-label="Ảnh trước" onClick={() => move(-1)}><ChevronLeft /></button><button className="viewer-next" aria-label="Ảnh tiếp theo" onClick={() => move(1)}><ChevronRight /></button></>}
     </DialogContent>
