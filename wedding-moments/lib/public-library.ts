@@ -1,6 +1,8 @@
 import type { Library } from "./library-model";
 
-export function publicLibrary(library: Library): Library {
+export function publicLibrary(source: Library): Library {
+  const hiddenSlugs = new Set(source.albums.filter(a => a.hidden).map(a => a.slug));
+  const library: Library = { ...source, albums: source.albums.filter(a => !a.hidden), photos: source.photos.filter(p => !hiddenSlugs.has(p.album)) };
   return {
     revision: library.revision,
     settings: { title: library.settings.title, adminName: "" },

@@ -226,11 +226,12 @@ export function AdminDashboard() {
           {editor && <form className="admin-panel admin-form" onSubmit={e => { e.preventDefault(); void save({ action: "album", ...editor }); }}>
             <label>Tên album<input required maxLength={100} value={editor.name} onChange={e => setEditor({ ...editor, name: e.target.value })} /></label>
             <label>Ngày / mô tả<input maxLength={100} value={editor.time} onChange={e => setEditor({ ...editor, time: e.target.value })} /></label>
+            <label><input type="checkbox" checked={!editor.hidden} onChange={e => setEditor({ ...editor, hidden: !e.target.checked })} /> Hiện album cho khách xem</label>
             <div className="admin-toolbar"><button disabled={busy}>Lưu album</button><button type="button" onClick={() => setEditor(null)}>Hủy</button></div>
           </form>}
           <div className="admin-album-grid">{data.albums.map(a => { const pictures = data.photos.filter(p => p.album === a.slug); return <article className="admin-panel" key={a.slug}>
             {pictures.find(isPhotoReady) ? <img src={getPhotoThumbnailUrl(pictures.find(isPhotoReady)!)} alt={a.name} /> : <div className="admin-empty">Chưa có ảnh</div>}
-            <h3>{a.name}</h3><p>{a.time} · {pictures.length} ảnh · {formatBytes(albumBytes(a.slug))}</p><div className="admin-toolbar">
+            <h3>{a.name}{a.hidden ? " · Đang ẩn" : ""}</h3><p>{a.time} · {pictures.length} ảnh · {formatBytes(albumBytes(a.slug))}</p><div className="admin-toolbar">
               <button onClick={() => { setAlbumFilter(a.slug); setSection("photos"); setPage(0); }}>Xem ảnh</button>
               <button disabled={!ready || busy} onClick={() => setEditor({ ...a })}>Sửa</button>
               <button disabled={!ready || busy || pictures.length > 0} title={pictures.length ? "Chuyển hoặc xóa ảnh trước khi xóa album" : "Xóa album trống"} onClick={() => setConfirm({ text: `Xóa album trống “${a.name}”?`, operation: { action: "deleteAlbum", slug: a.slug } })}>Xóa</button>
@@ -250,7 +251,7 @@ export function AdminDashboard() {
           {!filtered.length && <p className="admin-empty">Không có ảnh phù hợp.</p>}
           <div className="admin-toolbar admin-pagination"><button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Trang trước</button><span>{currentPage + 1} / {Math.max(1, Math.ceil(filtered.length / 48))}</span><button disabled={(currentPage + 1) * 48 >= filtered.length} onClick={() => setPage(currentPage + 1)}>Trang sau</button></div>
           {section === "downloads" && <section className="admin-panel"><h2>Lượt tải trong phiên này</h2>{history.length ? history.map((h, i) => <p key={i}>{h.name} · {h.status}</p>) : <p>Chưa có lượt tải. Chọn nút tải trên ảnh để lưu file gốc.</p>}</section>}
-          <PhotoViewer photos={filtered} index={viewer} onIndex={setViewer} />
+          <PhotoViewer photos={filtered} index={viewer} onIndex={setViewer} onDelete={p => { setViewer(null); setConfirm({ text: `Xóa ảnh “${p.alt}” khỏi thư viện? Ảnh dùng hệ thống mới sẽ được dọn cả original và preview sau thời gian an toàn; ảnh legacy được giữ chờ migration.`, operation: { action: "deletePhotos", ids: [p.id] } }); }} />
         </>}
         {section === "upload" && <section className="admin-panel admin-upload-panel">
           <h2>Thêm ảnh gốc</h2><div className="admin-toolbar">{albumSelect(currentUploadAlbum, setUploadAlbum)}<span>JPEG, PNG, WebP · Tối đa 50 MB/ảnh</span></div>

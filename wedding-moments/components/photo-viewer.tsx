@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Minus, Plus, X, Heart, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, X, Heart, Download, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { Photo } from "@/lib/mock-data";
 import { getPhotoPreviewUrl, imageFallback } from "@/lib/photo-urls";
@@ -9,7 +9,7 @@ import { downloadOriginal, preparePreviewDownload } from "@/lib/save-photo";
 import { hasHostedOriginal, loadOriginalForView } from "@/lib/original-view";
 import { ReadyDownload } from "@/components/ready-download";
 
-export function PhotoViewer({ photos, index, onIndex }: { photos: Photo[]; index: number | null; onIndex: (index: number | null) => void }) {
+export function PhotoViewer({ photos, index, onIndex, onDelete }: { photos: Photo[]; index: number | null; onIndex: (index: number | null) => void; onDelete?: (photo: Photo) => void }) {
   const [scale, setScale] = useState(1);
   const [favorites, setFavorites] = useState<Set<string>>(readFavorites);
   const [notice, setNotice] = useState("");
@@ -105,7 +105,8 @@ export function PhotoViewer({ photos, index, onIndex }: { photos: Photo[]; index
       <DialogDescription className="sr-only">Cuộn chuột hoặc chụm hai ngón tay để zoom tại vị trí đang xem. Kéo ảnh để xem chi tiết. Khi ảnh chưa phóng to, vuốt ngang để chuyển ảnh hoặc kéo xuống để quay lại album.</DialogDescription>
       <div className="viewer-toolbar"><span>{index === null ? 0 : index + 1} / {photos.length}</span><div>
         {photo && <><button aria-label="Yêu thích ảnh" aria-pressed={favorites.has(photo.id)} onClick={() => { const next = readFavorites(); if (next.has(photo.id)) next.delete(photo.id); else next.add(photo.id); writeFavorites(next); setFavorites(next); }}><Heart fill={favorites.has(photo.id) ? "currentColor" : "none"} /></button>
-        <button aria-label={downloading ? "Đang tải ảnh gốc" : "Tải ảnh gốc"} disabled={downloading} onClick={async () => { setDownloading(true); setNotice("Đang tải ảnh gốc…"); try { await downloadOriginal(photo); setNotice(""); } catch (error) { setNotice((error as Error).name !== "AbortError" ? "Chưa thể tải ảnh gốc. Hãy thử lại." : ""); } finally { setDownloading(false); } }}><Download /></button></>}
+        <button aria-label={downloading ? "Đang tải ảnh gốc" : "Tải ảnh gốc"} disabled={downloading} onClick={async () => { setDownloading(true); setNotice("Đang tải ảnh gốc…"); try { await downloadOriginal(photo); setNotice(""); } catch (error) { setNotice((error as Error).name !== "AbortError" ? "Chưa thể tải ảnh gốc. Hãy thử lại." : ""); } finally { setDownloading(false); } }}><Download /></button>
+        {onDelete && <button aria-label="Xóa ảnh" title="Xóa ảnh" onClick={() => onDelete(photo)}><Trash2 /></button>}</>}
         <button aria-label="Thu nhỏ" disabled={scale === 1} onClick={() => zoom(scale - .5)}><Minus /></button>
         <button onClick={reset} aria-label="Vừa màn hình">{Math.round(scale * 100)}%</button>
         <button aria-label="Phóng to" disabled={scale === 4} onClick={() => zoom(scale + .5)}><Plus /></button>

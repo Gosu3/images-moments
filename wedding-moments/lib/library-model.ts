@@ -13,7 +13,7 @@ export type LibraryPhoto = Photo & {
   migrationTarget?: { key: string; previewKey: string; stagingKey: string };
   cleanupComplete?: boolean;
 };
-export type LibraryAlbum = { slug: string; name: string; time: string };
+export type LibraryAlbum = { slug: string; name: string; time: string; hidden?: boolean };
 export type Library = { albums: LibraryAlbum[]; photos: LibraryPhoto[]; settings: { adminName: string; title: string }; revision: number };
 
 export function demoLibrary(): Library {

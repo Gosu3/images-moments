@@ -2,7 +2,7 @@ import { z } from "zod";
 import { libraryError, libraryOwner, LibraryError, mutateLibrary, readLibrary } from "@/lib/library-server";
 import { markDeleted } from "@/lib/image-lifecycle";
 const operation = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("album"), slug: z.string().min(1).max(100), name: z.string().trim().min(1).max(100), time: z.string().max(100) }),
+  z.object({ action: z.literal("album"), slug: z.string().min(1).max(100), name: z.string().trim().min(1).max(100), time: z.string().max(100), hidden: z.boolean().optional() }),
   z.object({ action: z.literal("deleteAlbum"), slug: z.string() }),
   z.object({ action: z.literal("deletePhotos"), ids: z.array(z.string()).min(1).max(2000) }),
   z.object({ action: z.literal("movePhotos"), ids: z.array(z.string()).min(1).max(2000), album: z.string() }),
@@ -23,8 +23,8 @@ export async function POST(request: Request) {
     const library = await mutateLibrary(owner, data => {
       if (op.action === "album") {
         const existing = data.albums.find(a => a.slug === op.slug);
-        if (existing) Object.assign(existing, { name: op.name, time: op.time });
-        else data.albums.push({ slug: op.slug, name: op.name, time: op.time });
+        if (existing) Object.assign(existing, { name: op.name, time: op.time, hidden: op.hidden === true });
+        else data.albums.push({ slug: op.slug, name: op.name, time: op.time, hidden: op.hidden === true });
       } else if (op.action === "deleteAlbum") {
         if (data.photos.some(p => p.album === op.slug && p.status !== "deleted")) throw new LibraryError("Hãy chuyển hoặc xóa ảnh trước khi xóa album.", 400);
         data.albums = data.albums.filter(a => a.slug !== op.slug);
