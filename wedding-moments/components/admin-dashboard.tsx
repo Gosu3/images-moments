@@ -36,6 +36,7 @@ export function AdminDashboard() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<string[]>([]);
   const [editor, setEditor] = useState<LibraryAlbum | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -104,10 +105,11 @@ export function AdminDashboard() {
     finally { await reload(); setBusy(false); }
   }
   async function save(operation: Record<string, unknown>) {
-    setBusy(true); setNotice("");
-    try { await mutate(operation); setNotice("Đã lưu thay đổi."); setEditor(null); setSelected([]); }
+    const removing = operation.action === "deletePhotos" ? operation.ids as string[] : [];
+    setBusy(true); setNotice(""); if (removing.length) setDeleting(ids => [...ids, ...removing]);
+    try { await mutate(operation); if (removing.length) await reload(); setNotice("Đã lưu thay đổi."); setEditor(null); setSelected([]); }
     catch (e) { setNotice((e as Error).message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); if (removing.length) setDeleting(ids => ids.filter(id => !removing.includes(id))); }
   }
   async function download(photo: LibraryPhoto) {
     setNotice("Đang tải ảnh gốc…");
@@ -244,7 +246,7 @@ export function AdminDashboard() {
             <select aria-label="Chuyển ảnh đến album" value="" disabled={!ready || busy || !selected.length} onChange={e => { if (e.target.value) void save({ action: "movePhotos", ids: selected, album: e.target.value }); }}><option value="">Chuyển đến album…</option>{data.albums.map(a => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select>
             <button disabled={!ready || busy || !selected.length} onClick={() => setConfirm({ text: `Xóa ${selected.length} ảnh khỏi thư viện? Ảnh dùng hệ thống mới sẽ được dọn cả original và preview sau thời gian an toàn; ảnh legacy được giữ chờ migration.`, operation: { action: "deletePhotos", ids: selected } })}>Xóa ảnh đã chọn</button>
           </div>}
-          <div className="admin-photo-grid">{shown.map((p, i) => <article key={p.id}>
+          <div className="admin-photo-grid">{shown.map((p, i) => <article key={p.id} className={deleting.includes(p.id) ? "admin-photo-deleting" : undefined} aria-busy={deleting.includes(p.id)}>
             <button className="admin-photo-preview" aria-label={`Phóng to ${p.alt}`} onClick={() => setViewer(currentPage * 48 + i)}><img src={getPhotoThumbnailUrl(p)} alt={p.alt} loading="lazy" /></button>
             <div>{section === "photos" && <input type="checkbox" aria-label={`Chọn ${p.alt}`} checked={selected.includes(p.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))} />}<span title={p.filename}>{p.filename}</span>{p.size ? <small className="admin-photo-size">{formatBytes(p.size)}</small> : null}<button aria-label={`Tải ${p.filename}`} onClick={() => void download(p)}><Download size={17} /></button></div>
           </article>)}</div>
