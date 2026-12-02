@@ -15,7 +15,7 @@ export function HomeAlbumTabs() {
   const selected = data.albums.some(a => a.slug === tab) ? tab : data.albums.find(a => data.photos.some(p => p.album === a.slug && isPhotoReady(p)))?.slug ?? data.albums[0]?.slug ?? "";
   const currentPhotos = data.photos.filter(p => isPhotoReady(p) && p.album === selected);
   return <section id="albums" className="home-albums">
-    <div className="home-albums-heading"><p>Thư viện ảnh</p><h1>{data.settings.title}</h1></div>
+    <div className="home-albums-heading"><p>Thư viện ảnh</p><h1>{data.settings.title || " "}</h1></div>
     {error && <p role="status">{ready ? "Kết nối gián đoạn. Ảnh mới sẽ tự cập nhật khi kết nối trở lại." : error}</p>}
     {!ready && !error && <p>Đang tải thư viện…</p>}
     <Tabs value={selected} onValueChange={value => { setTab(value); setActive(null); }} className="album-tabs">

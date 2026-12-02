@@ -1,10 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { demoLibrary, type Library } from "./library-model";
+import type { Library } from "./library-model";
 import { guestPollDelay } from "./poll-delay";
 import { sortPhotosByName } from "./photo-order";
+const emptyLibrary = (): Library => ({ albums: [], photos: [], settings: { adminName: "", title: "" }, revision: 0 });
 export function useLibrary(admin = false) {
-  const [data, setData] = useState<Library>(demoLibrary);
+  // Start empty (not the demo album list) so nothing flashes before real data arrives.
+  const [data, setData] = useState<Library>(emptyLibrary);
   const [error, setError] = useState("");
   const [authRequired, setAuthRequired] = useState(false);
   const [ready, setReady] = useState(false);
