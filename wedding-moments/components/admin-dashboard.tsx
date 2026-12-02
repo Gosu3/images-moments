@@ -56,8 +56,17 @@ export function AdminDashboard() {
   const nextDuplicateExpiry = queue.reduce((next, item) => item.status === "duplicate" && item.duplicateAt !== undefined ? Math.min(next, item.duplicateAt + DUPLICATE_QUEUE_TTL) : next, Infinity);
   const uploadItems = queue.filter(item => item.status !== "duplicate");
   const filtered = data.photos.filter(p => isPhotoReady(p) && (!albumFilter || p.album === albumFilter) && (p.filename + p.alt).toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi")));
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / 48) - 1));
-  const shown = filtered.slice(currentPage * 48, currentPage * 48 + 48);
+  // Infinite scroll: `page` counts extra batches of 48 loaded below the first.
+  const shown = filtered.slice(0, (page + 1) * 48);
+  const hasMore = shown.length < filtered.length;
+  const loadMore = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = loadMore.current;
+    if (!target || !hasMore) return;
+    const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) setPage(p => p + 1); }, { rootMargin: "800px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, shown.length]);
   const albumBytes = (slug: string) => data.photos.reduce((sum, p) => p.album === slug && p.status !== "deleted" ? sum + (p.size ?? 0) : sum, 0);
   const currentUploadAlbum = data.albums.some(a => a.slug === uploadAlbum) ? uploadAlbum : data.albums[0]?.slug ?? "";
   useEffect(() => () => { if (reloadTimer.current) clearTimeout(reloadTimer.current); }, []);
@@ -242,18 +251,18 @@ export function AdminDashboard() {
         {(section === "photos" || section === "downloads") && <>
           <div className="admin-toolbar">{albumSelect(albumFilter, v => { setAlbumFilter(v); setPage(0); setSelected([]); }, true)}<input aria-label="Tìm ảnh" placeholder="Tìm tên ảnh…" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} /><span>{filtered.length} ảnh</span></div>
           {section === "photos" && <div className="admin-toolbar">
-            <button onClick={() => setSelected(shown.every(p => selected.includes(p.id)) ? selected.filter(id => !shown.some(p => p.id === id)) : Array.from(new Set([...selected, ...shown.map(p => p.id)])))}>Chọn / bỏ chọn trang này</button><span>{selected.length} đã chọn</span>
+            <button onClick={() => setSelected(shown.every(p => selected.includes(p.id)) ? selected.filter(id => !shown.some(p => p.id === id)) : Array.from(new Set([...selected, ...shown.map(p => p.id)])))}>Chọn / bỏ chọn ảnh đang hiện</button><span>{selected.length} đã chọn</span>
             <select aria-label="Chuyển ảnh đến album" value="" disabled={!ready || busy || !selected.length} onChange={e => { if (e.target.value) void save({ action: "movePhotos", ids: selected, album: e.target.value }); }}><option value="">Chuyển đến album…</option>{data.albums.map(a => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select>
-            <button disabled={!ready || busy || !selected.length} onClick={() => setConfirm({ text: `Xóa ${selected.length} ảnh khỏi thư viện? Ảnh dùng hệ thống mới sẽ được dọn cả original và preview sau thời gian an toàn; ảnh legacy được giữ chờ migration.`, operation: { action: "deletePhotos", ids: selected } })}>Xóa ảnh đã chọn</button>
+            <button disabled={!ready || busy || !selected.length} onClick={() => setConfirm({ text: `Xóa ${selected.length} ảnh khỏi thư viện? File gốc, thumbnail và preview sẽ bị xóa vĩnh viễn khỏi Cloudflare R2, không khôi phục được.`, operation: { action: "deletePhotos", ids: selected } })}>Xóa ảnh đã chọn</button>
           </div>}
           <div className="admin-photo-grid">{shown.map((p, i) => <article key={p.id} className={deleting.includes(p.id) ? "admin-photo-deleting" : undefined} aria-busy={deleting.includes(p.id)}>
-            <button className="admin-photo-preview" aria-label={`Phóng to ${p.alt}`} onClick={() => setViewer(currentPage * 48 + i)}><img src={getPhotoThumbnailUrl(p)} alt={p.alt} loading="lazy" /></button>
+            <button className="admin-photo-preview" aria-label={`Phóng to ${p.alt}`} onClick={() => setViewer(i)}><img src={getPhotoThumbnailUrl(p)} alt={p.alt} loading="lazy" /></button>
             <div>{section === "photos" && <input type="checkbox" aria-label={`Chọn ${p.alt}`} checked={selected.includes(p.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))} />}<span title={p.filename}>{p.filename}</span>{p.size ? <small className="admin-photo-size">{formatBytes(p.size)}</small> : null}<button aria-label={`Tải ${p.filename}`} onClick={() => void download(p)}><Download size={17} /></button></div>
           </article>)}</div>
           {!filtered.length && <p className="admin-empty">Không có ảnh phù hợp.</p>}
-          <div className="admin-toolbar admin-pagination"><button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Trang trước</button><span>{currentPage + 1} / {Math.max(1, Math.ceil(filtered.length / 48))}</span><button disabled={(currentPage + 1) * 48 >= filtered.length} onClick={() => setPage(currentPage + 1)}>Trang sau</button></div>
+          {hasMore && <div ref={loadMore} className="admin-empty" role="status">Đang tải thêm ảnh… ({shown.length}/{filtered.length})</div>}
           {section === "downloads" && <section className="admin-panel"><h2>Lượt tải trong phiên này</h2>{history.length ? history.map((h, i) => <p key={i}>{h.name} · {h.status}</p>) : <p>Chưa có lượt tải. Chọn nút tải trên ảnh để lưu file gốc.</p>}</section>}
-          <PhotoViewer photos={filtered} index={viewer} onIndex={setViewer} onDelete={p => { setViewer(null); setConfirm({ text: `Xóa ảnh “${p.alt}” khỏi thư viện? Ảnh dùng hệ thống mới sẽ được dọn cả original và preview sau thời gian an toàn; ảnh legacy được giữ chờ migration.`, operation: { action: "deletePhotos", ids: [p.id] } }); }} />
+          <PhotoViewer photos={filtered} index={viewer} onIndex={setViewer} onDelete={p => { setViewer(null); setConfirm({ text: `Xóa ảnh “${p.alt}” khỏi thư viện? File gốc, thumbnail và preview sẽ bị xóa vĩnh viễn khỏi Cloudflare R2, không khôi phục được.`, operation: { action: "deletePhotos", ids: [p.id] } }); }} />
         </>}
         {section === "upload" && <section className="admin-panel admin-upload-panel">
           <h2>Thêm ảnh gốc</h2><div className="admin-toolbar">{albumSelect(currentUploadAlbum, setUploadAlbum)}<span>JPEG, PNG, WebP · Tối đa 50 MB/ảnh</span></div>
