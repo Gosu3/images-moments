@@ -55,7 +55,7 @@ test('inventory separates live, tombstoned, orphaned and missing objects without
 const lifecycleState = dataUrl(`
  export const state = { library: { photos: [], albums: [{ slug: 'album' }] }, header: new Uint8Array([255, 216, 255, 224]), removed: [] };
  export class LibraryError extends Error { constructor(m, s = 503, c) { super(m); this.status = s; this.code = c; } }
- export async function mutateLibrary(owner, update) { update(state.library); return structuredClone(state.library); }
+ export async function mutateLibrary(owner, update) { state.writes = (state.writes || 0) + 1; update(state.library); return structuredClone(state.library); }
  export async function readLibrary() { return structuredClone(state.library); }
  export function imagePipelineEnabled() { return false; }
  export function directR2Enabled() { return true; }
@@ -162,4 +162,20 @@ test('library delete triggers R2 cleanup after responding', () => {
   const route = readFileSync('app/api/library/route.ts', 'utf8');
   assert.match(route, /op\.action === "deletePhotos"\) after\(/);
   assert.match(route, /cleanupPhotos\(owner\)/);
+});
+
+test('deleting or moving photos is not rejected by a stale client revision', () => {
+  const route = readFileSync('app/api/library/route.ts', 'utf8');
+  assert.match(route, /op\.action === "deletePhotos" \|\| op\.action === "movePhotos" \? undefined : revision\.data\.revision/);
+});
+
+test('cleanup records all purged photos in a single library write', async () => {
+  state.removed.length = 0;
+  const past = new Date(Date.now() - 60_000).toISOString();
+  state.library.photos = ['a', 'b', 'c'].map(id => directPhoto(id, { status: 'deleted', deletedAt: past, cleanupAfter: past }));
+  state.writes = 0;
+  const result = await lifecycle.cleanupPhotos('owner');
+  assert.equal(result.removed, 3);
+  assert.equal(state.library.photos.length, 0);
+  assert.equal(state.writes, 1);
 });

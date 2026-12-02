@@ -36,6 +36,7 @@ export function AdminDashboard() {
   const [selected, setSelected] = useState<string[]>([]);
   const [viewer, setViewer] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<string[]>([]);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [editor, setEditor] = useState<LibraryAlbum | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -54,6 +55,7 @@ export function AdminDashboard() {
   const libraryPhotos = useRef(data.photos);
   const nextDuplicateExpiry = queue.reduce((next, item) => item.status === "duplicate" && item.duplicateAt !== undefined ? Math.min(next, item.duplicateAt + DUPLICATE_QUEUE_TTL) : next, Infinity);
   const uploadItems = queue.filter(item => item.status !== "duplicate");
+  const stuck = data.photos.filter(p => (p.pipeline === "r2-v2" || p.pipeline === "r2-direct") && p.status !== "ready" && p.status !== "deleted");
   const filtered = data.photos.filter(p => isPhotoReady(p) && (!albumFilter || p.album === albumFilter) && (p.filename + p.alt).toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi")));
   // Show every photo in the album; thumbnails are lazy-loaded while scrolling.
   const shown = filtered;
@@ -94,14 +96,14 @@ export function AdminDashboard() {
     }
   }
   async function retryProcessing(id: string) {
-    setBusy(true);
+    setBusy(true); setRetrying(id);
     try {
       const response = await fetch("/api/uploads/finalize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photoId: id }) });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Không thể xử lý ảnh.");
       setNotice("Ảnh đã sẵn sàng trong thư viện.");
     } catch (e) { setNotice((e as Error).message); }
-    finally { await reload(); setBusy(false); }
+    finally { await reload(); setBusy(false); setRetrying(null); }
   }
   async function save(operation: Record<string, unknown>) {
     const removing = operation.action === "deletePhotos" ? operation.ids as string[] : [];
@@ -256,7 +258,8 @@ export function AdminDashboard() {
         </>}
         {section === "upload" && <section className="admin-panel admin-upload-panel">
           <h2>Thêm ảnh gốc</h2><div className="admin-toolbar">{albumSelect(currentUploadAlbum, setUploadAlbum)}<span>JPEG, PNG, WebP · Tối đa 50 MB/ảnh</span></div>
-          {data.photos.filter(p => (p.pipeline === "r2-v2" || p.pipeline === "r2-direct") && p.status !== "ready" && p.status !== "deleted").map(p => <div className="admin-upload-row" key={p.id}><div><strong>{p.filename}</strong><small>{p.status === "processing" ? "Đang tạo thumbnail và preview" : p.status === "pending" ? "Chờ upload R2 hoàn tất" : "Xử lý thất bại"}</small></div><button disabled={busy} onClick={() => void retryProcessing(p.id)}>Thử lại xử lý</button><button disabled={busy} onClick={() => setConfirm({ text: `Xóa ảnh chưa hoàn tất “${p.filename}” và dọn file liên quan?`, operation: { action: "deletePhotos", ids: [p.id] } })}>Xóa</button></div>)}
+          {stuck.length > 0 && <div className="admin-toolbar"><h3>Ảnh chưa hoàn tất ({stuck.length})</h3><button disabled={busy} onClick={() => setConfirm({ text: `Xóa ${stuck.length} ảnh chưa hoàn tất và dọn file liên quan trên R2? Sau đó có thể tải lại các ảnh này.`, operation: { action: "deletePhotos", ids: stuck.map(p => p.id) } })}>Xóa tất cả</button></div>}
+          {stuck.map(p => <div className={deleting.includes(p.id) ? "admin-upload-row admin-photo-deleting" : "admin-upload-row"} key={p.id} aria-busy={deleting.includes(p.id) || retrying === p.id}><div><strong>{p.filename}</strong><small>{deleting.includes(p.id) ? "Đang xóa…" : retrying === p.id ? "Đang thử lại…" : p.status === "processing" ? "Đang tạo thumbnail và preview" : p.status === "pending" ? "Chờ upload R2 hoàn tất" : `Xử lý thất bại${p.error ? `: ${p.error}` : ""}`}</small></div><button disabled={busy} onClick={() => void retryProcessing(p.id)}>Thử lại xử lý</button><button disabled={busy} onClick={() => setConfirm({ text: `Xóa ảnh chưa hoàn tất “${p.filename}” và dọn file liên quan?`, operation: { action: "deletePhotos", ids: [p.id] } })}>Xóa</button></div>)}
           <button className="dropzone" disabled={!ready || !currentUploadAlbum} onClick={() => fileInput.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); addFiles(e.dataTransfer.files); }}><Plus /><strong>Kéo thả hoặc chọn ảnh</strong></button>
           <input ref={el => { fileInput.current = el; if (el && isAppleMobile()) el.accept = "image/jpeg,image/png,image/webp"; }} hidden type="file" accept="image/*,.heic,.heif" multiple onChange={e => { addFiles(e.target.files); e.target.value = ""; }} />
           <p className="admin-muted">Giữ nguyên ảnh gốc · Tải đồng thời 4 ảnh · Ảnh trùng tên được bỏ qua và tự dọn khỏi hàng đợi sau 5 phút.</p>

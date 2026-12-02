@@ -38,7 +38,7 @@ export async function POST(request: Request) {
         if (!data.albums.some(a => a.slug === op.album)) throw new LibraryError("Album không tồn tại.", 404);
         data.photos = data.photos.map(p => op.ids.includes(p.id) ? { ...p, album: op.album } : p);
       } else data.settings = { adminName: op.adminName, title: op.title };
-    }, revision.data.revision);
+    }, op.action === "deletePhotos" || op.action === "movePhotos" ? undefined : revision.data.revision);
     // Free R2 space right away: delete the original + thumbnail/preview of
     // removed photos after responding (cleanupPhotos handles 20 per pass).
     if (op.action === "deletePhotos") after(async () => {

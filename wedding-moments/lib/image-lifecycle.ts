@@ -77,7 +77,10 @@ export async function finalizeUpload(owner: string, id: string) {
       // must stay lightweight: Vercel should not download and transform the
       // complete file before it can appear in the library. Gallery variants
       // are generated once and persisted by the photo route on first access.
-      const object = await headOriginal(photo);
+      const object = await headOriginal(photo).catch(error => {
+        if (error instanceof LibraryError && error.status === 404) throw new LibraryError("File gốc chưa được tải lên R2. Hãy xóa và tải lại ảnh này.", 404);
+        throw error;
+      });
       if (!Number.isFinite(object.size) || object.size !== photo.size || object.contentType !== photo.contentType) {
         throw new LibraryError("File trên R2 không khớp dung lượng hoặc định dạng đã chọn.", 422);
       }
@@ -116,8 +119,10 @@ export async function cleanupPhotos(owner: string, minAgeMs = 0) {
   const library = await readLibrary(owner);
   const jobs = library.photos.filter(p => (p.pipeline === "r2-v2" || p.pipeline === "r2-direct" || p.migrationTarget) && !p.cleanupComplete && p.status === "deleted" && Date.parse(p.cleanupAfter || "") <= Date.now()
     && (!minAgeMs || Date.parse(p.deletedAt || "") <= Date.now() - minAgeMs)).slice(0, 20);
-  let removed = 0;
-  for (const photo of jobs) {
+  // Purge objects concurrently, then record every success in ONE library write,
+  // so cleanup doesn't bump the revision once per photo (which made concurrent
+  // admin edits fail with a revision conflict).
+  const purged = (await Promise.all(jobs.map(async photo => {
     try {
       if (photo.pipeline === "r2-direct") {
         await Promise.all([photo.key!, galleryVariantKey(photo, "thumbnail"), galleryVariantKey(photo, "preview")]
@@ -125,14 +130,20 @@ export async function cleanupPhotos(owner: string, minAgeMs = 0) {
       } else {
         await imageServiceCall("delete", photo.pipeline === "r2-v2" ? { key: photo.key, previewKey: photo.previewKey, stagingKey: photo.stagingKey } : photo.migrationTarget);
       }
-      await mutateLibrary(owner, data => {
-        const target = data.photos.find(p => p.id === photo.id && p.status === "deleted");
-        if (target && (target.legacySource || target.pipeline !== "r2-v2" && target.pipeline !== "r2-direct")) target.cleanupComplete = true;
-        else data.photos = data.photos.filter(p => p.id !== photo.id || p.status !== "deleted");
+      return photo.id;
+    } catch { return null; /* Retain durable tombstone and retry on the next cleanup run. */ }
+  }))).filter((id): id is string => id !== null);
+  if (purged.length) {
+    const done = new Set(purged);
+    await mutateLibrary(owner, data => {
+      data.photos = data.photos.filter(target => {
+        if (!done.has(target.id) || target.status !== "deleted") return true;
+        if (target.legacySource || target.pipeline !== "r2-v2" && target.pipeline !== "r2-direct") { target.cleanupComplete = true; return true; }
+        return false;
       });
-      removed++;
-    } catch { /* Retain durable tombstone and retry on the next cleanup run. */ }
+    });
   }
+  const removed = purged.length;
   return { removed, pending: (await readLibrary(owner)).photos.filter(p => p.status === "deleted" && !p.cleanupComplete && (p.pipeline === "r2-v2" || p.pipeline === "r2-direct" || p.migrationTarget)).length };
 }
 export function markDeleted(photo: LibraryPhoto) {

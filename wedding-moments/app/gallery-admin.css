@@ -304,3 +304,4 @@ body:has([role=dialog]) .ready-download.outside-viewer{display:none}
 .r2-op p{margin:4px 0 0}.r2-op small{color:var(--muted-foreground)}
 
 .admin-photo-grid article.admin-photo-deleting{opacity:.4;filter:grayscale(1);pointer-events:none;transition:opacity .2s,filter .2s}
+.admin-upload-row.admin-photo-deleting{opacity:.4;filter:grayscale(1);pointer-events:none;transition:opacity .2s,filter .2s}
