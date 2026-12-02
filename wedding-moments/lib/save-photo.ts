@@ -37,14 +37,27 @@ async function fetchImageFile(url: string, filename: string, photoId?: string) {
   if (!blob.size || !blob.type.startsWith("image/")) throw new Error("Phản hồi không chứa ảnh hợp lệ. Hãy tải lại ảnh gốc.");
   return new File([blob], filename.replace(/[\\/\u0000-\u001f\u007f]/g, "-"), { type: blob.type });
 }
+// Prefer a short-lived signed R2 URL: the browser downloads straight from R2
+// (fast, near the guest) instead of streaming the original through a Vercel
+// function. Falls back to the same-origin stream if the ticket is unavailable.
+async function originalSource(photo: Photo & Partial<LibraryPhoto>): Promise<{ url: string; filename?: string; direct?: boolean }> {
+  if (staticSource(photo)) return { url: photo.src };
+  const endpoint = getOriginalDownloadEndpoint(photo.id);
+  try {
+    const response = await fetch(endpoint, { method: "POST" });
+    const result = await response.json() as { url?: string; filename?: string };
+    if (response.ok && result.url) return { url: result.url, filename: result.filename, direct: true };
+  } catch { /* Use the same-origin stream below. */ }
+  return { url: endpoint };
+}
 export function preparePreviewDownload(photo: Photo & Partial<LibraryPhoto>) {
   if (!mobileDevice() || photo.pipeline === "r2-v2") return Promise.resolve(null);
   const existing = prepared.get(photo.id);
   if (existing) return existing.promise;
   // Only keep the current and previous original, not an entire album.
   while (prepared.size >= 2) prepared.delete(prepared.keys().next().value!);
-  const url = staticSource(photo) ? photo.src : getOriginalDownloadEndpoint(photo.id);
-  const entry: { file?: File; promise: Promise<File> } = { promise: fetchImageFile(url, photo.filename || `wedding-moment-${photo.id}.jpg`) };
+  const filename = photo.filename || `wedding-moment-${photo.id}.jpg`;
+  const entry: { file?: File; promise: Promise<File> } = { promise: originalSource(photo).then(source => fetchImageFile(source.url, source.filename || filename, source.direct ? photo.id : undefined)) };
   prepared.set(photo.id, entry);
   entry.promise.then(file => { entry.file = file; }, () => { if (prepared.get(photo.id) === entry) prepared.delete(photo.id); });
   return entry.promise;
@@ -70,9 +83,6 @@ export async function downloadOriginal(photo: Photo & Partial<LibraryPhoto>): Pr
   const filename = photo.filename || `wedding-moment-${photo.id}.jpg`;
   if (staticSource(photo)) return savePhotoToDevice(photo.src, filename);
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  // Fetch the same-origin stream immediately on mobile. Avoid a ticket round
-  // trip followed by a blocked cross-origin request before fetching it again.
-  if (mobile && photo.pipeline !== "r2-v2") return savePhotoToDevice(getOriginalDownloadEndpoint(photo.id), filename);
   const response = await fetch(getOriginalDownloadEndpoint(photo.id), { method: "POST" });
   const result = await response.json() as { url?: string; filename?: string; error?: string };
   if (!response.ok || !result.url) throw new Error(result.error || "Không thể tải ảnh gốc.");

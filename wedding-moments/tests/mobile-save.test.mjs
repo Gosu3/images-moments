@@ -56,3 +56,24 @@ test('mobile prepares the original then shares only on a fresh Save tap without 
   await assert.rejects(save.savePhotoToDevice('/original', 'broken.jpg'), /ảnh hợp lệ/);
   assert.equal(save.getReadyDownload(), null);
 });
+
+test('mobile download fetches the original straight from R2 via a signed URL', async t => {
+  const source = readFileSync('lib/save-photo.ts', 'utf8')
+    .replace(/import \{ getOriginalDownloadEndpoint \} from "\.\/photo-urls";/, 'const getOriginalDownloadEndpoint = id => `/api/photos/${id}/download`;')
+    .replace(/import \{ fetchOriginal \} from "\.\/fetch-original";/, 'const fetchOriginal = url => fetch(url);');
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const save = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64') + '#direct');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push(`${init?.method || 'GET'} ${url}`);
+    if (init?.method === 'POST') return { ok: true, json: async () => ({ url: 'https://r2.example/original.jpg', filename: 'IMG_1.jpg' }) };
+    return { ok: true, blob: async () => new Blob(['bytes'], { type: 'image/jpeg' }) };
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => Object.defineProperty(globalThis, 'navigator', descriptor));
+  let shared;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'iPhone', canShare: () => true, share: async ({ files }) => { shared = files[0]; } } });
+  assert.equal(await save.downloadOriginal({ id: 'p1', src: '/api/library/photo/p1', filename: 'IMG_1.jpg', storage: 's3', pipeline: 'r2-direct' }), 'shared');
+  assert.deepEqual(calls, ['POST /api/photos/p1/download', 'GET https://r2.example/original.jpg']);
+  assert.equal(shared.name, 'IMG_1.jpg');
+});
