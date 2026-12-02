@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { demoLibrary, type Library } from "./library-model";
 import { guestPollDelay } from "./poll-delay";
+import { sortPhotosByName } from "./photo-order";
 export function useLibrary(admin = false) {
   const [data, setData] = useState<Library>(demoLibrary);
   const [error, setError] = useState("");
@@ -28,7 +29,7 @@ export function useLibrary(admin = false) {
       }
       etag.current = response.headers.get("etag") || "";
       if (result.revision !== lastRevision.current) { lastRevision.current = result.revision; changedAt.current = Date.now(); }
-      setData(previous => result.revision < previous.revision ? previous : { ...result, photos: result.photos.filter(p => p.status !== "deleted") }); setError(""); setAuthRequired(false); setReady(true);
+      setData(previous => result.revision < previous.revision ? previous : { ...result, photos: sortPhotosByName(result.photos.filter(p => p.status !== "deleted")) }); setError(""); setAuthRequired(false); setReady(true);
     } catch (e) { setError((e as Error).message); }
     finally { inFlight.current = false; }
   }, [admin]);
@@ -51,7 +52,7 @@ export function useLibrary(admin = false) {
     const response = await fetch("/api/library", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...operation, revision: data.revision }) });
     const result = await response.json() as Library & { error?: string };
     if (!response.ok) throw new Error(result.error);
-    setData(previous => result.revision < previous.revision ? previous : { ...result, photos: result.photos.filter(p => p.status !== "deleted") });
+    setData(previous => result.revision < previous.revision ? previous : { ...result, photos: sortPhotosByName(result.photos.filter(p => p.status !== "deleted")) });
   }
   return { data, error, authRequired, ready, reload, mutate };
 }
