@@ -138,5 +138,7 @@ export async function cleanupPhotos(owner: string, minAgeMs = 0) {
 export function markDeleted(photo: LibraryPhoto) {
   photo.status = "deleted"; photo.deletedAt = new Date().toISOString();
   // Signed PUTs are reusable until expiry; leave time for in-flight processing.
-  photo.cleanupAfter = new Date(Math.max(Date.now(), Date.parse(photo.uploadExpiresAt || "") || 0, Date.parse(photo.processingUntil || "") || 0) + 5 * 60000).toISOString();
+  // A finished photo (no live upload URL or processing lease) can be purged now.
+  const busyUntil = Math.max(Date.parse(photo.uploadExpiresAt || "") || 0, Date.parse(photo.processingUntil || "") || 0);
+  photo.cleanupAfter = new Date(busyUntil > Date.now() ? busyUntil + 5 * 60000 : Date.now()).toISOString();
 }

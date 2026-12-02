@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { libraryError, libraryOwner, LibraryError, mutateLibrary, readLibrary } from "@/lib/library-server";
-import { markDeleted } from "@/lib/image-lifecycle";
+import { after } from "next/server";
+import { cleanupPhotos, markDeleted } from "@/lib/image-lifecycle";
+export const maxDuration = 60;
 const operation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("album"), slug: z.string().min(1).max(100), name: z.string().trim().min(1).max(100), time: z.string().max(100), hidden: z.boolean().optional() }),
   z.object({ action: z.literal("deleteAlbum"), slug: z.string() }),
@@ -37,6 +39,15 @@ export async function POST(request: Request) {
         data.photos = data.photos.map(p => op.ids.includes(p.id) ? { ...p, album: op.album } : p);
       } else data.settings = { adminName: op.adminName, title: op.title };
     }, revision.data.revision);
+    // Free R2 space right away: delete the original + thumbnail/preview of
+    // removed photos after responding (cleanupPhotos handles 20 per pass).
+    if (op.action === "deletePhotos") after(async () => {
+      const started = Date.now();
+      while (Date.now() - started < 45_000) {
+        const { removed } = await cleanupPhotos(owner).catch(() => ({ removed: 0 }));
+        if (!removed) break;
+      }
+    });
     return Response.json(library);
   } catch (error) { return libraryError(error); }
 }

@@ -139,3 +139,27 @@ test('HEIC and other formats are queued for JPEG conversion instead of being blo
   assert.equal(queue.createQueueItems([heic], 'album', [{ filename: 'img_0001.jpg', status: 'ready' }], new Map())[0].status, 'duplicate');
   assert.equal(queue.createQueueItems([new File([], 'empty.heic')], 'album', [], new Map())[0].status, 'failed');
 });
+
+test('deleting a finished photo purges its R2 objects immediately', async () => {
+  state.removed.length = 0;
+  const photo = directPhoto('done', { uploadExpiresAt: new Date(Date.now() - 3600_000).toISOString() });
+  state.library.photos = [photo];
+  lifecycle.markDeleted(photo);
+  assert.ok(Date.parse(photo.cleanupAfter) <= Date.now());
+  const result = await lifecycle.cleanupPhotos('owner');
+  assert.equal(result.removed, 1);
+  assert.equal(state.library.photos.length, 0);
+  assert.ok(state.removed.length >= 1 && state.removed.every(key => key.startsWith('albums/done.jpg')));
+});
+
+test('deleting a photo whose upload URL is still live waits for it to expire', () => {
+  const photo = directPhoto('uploading', { uploadExpiresAt: new Date(Date.now() + 600_000).toISOString() });
+  lifecycle.markDeleted(photo);
+  assert.ok(Date.parse(photo.cleanupAfter) > Date.now() + 600_000);
+});
+
+test('library delete triggers R2 cleanup after responding', () => {
+  const route = readFileSync('app/api/library/route.ts', 'utf8');
+  assert.match(route, /op\.action === "deletePhotos"\) after\(/);
+  assert.match(route, /cleanupPhotos\(owner\)/);
+});
