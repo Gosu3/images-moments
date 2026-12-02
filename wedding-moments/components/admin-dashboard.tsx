@@ -33,7 +33,6 @@ export function AdminDashboard() {
   const [section, setSection] = useState<Section>("overview");
   const [albumFilter, setAlbumFilter] = useState("");
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [viewer, setViewer] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<string[]>([]);
@@ -56,17 +55,8 @@ export function AdminDashboard() {
   const nextDuplicateExpiry = queue.reduce((next, item) => item.status === "duplicate" && item.duplicateAt !== undefined ? Math.min(next, item.duplicateAt + DUPLICATE_QUEUE_TTL) : next, Infinity);
   const uploadItems = queue.filter(item => item.status !== "duplicate");
   const filtered = data.photos.filter(p => isPhotoReady(p) && (!albumFilter || p.album === albumFilter) && (p.filename + p.alt).toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi")));
-  // Infinite scroll: `page` counts extra batches of 48 loaded below the first.
-  const shown = filtered.slice(0, (page + 1) * 48);
-  const hasMore = shown.length < filtered.length;
-  const loadMore = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const target = loadMore.current;
-    if (!target || !hasMore) return;
-    const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) setPage(p => p + 1); }, { rootMargin: "800px 0px" });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [hasMore, shown.length]);
+  // Show every photo in the album; thumbnails are lazy-loaded while scrolling.
+  const shown = filtered;
   const albumBytes = (slug: string) => data.photos.reduce((sum, p) => p.album === slug && p.status !== "deleted" ? sum + (p.size ?? 0) : sum, 0);
   const currentUploadAlbum = data.albums.some(a => a.slug === uploadAlbum) ? uploadAlbum : data.albums[0]?.slug ?? "";
   useEffect(() => () => { if (reloadTimer.current) clearTimeout(reloadTimer.current); }, []);
@@ -229,7 +219,7 @@ export function AdminDashboard() {
           <div className="admin-stats"><article><small>Album</small><strong>{data.albums.length}</strong></article><article><small>Ảnh trong thư viện</small><strong>{data.photos.length}</strong></article><article><small>Ảnh đã tải lên</small><strong>{data.photos.filter(p => !p.demo).length}</strong></article></div>
           <section className="admin-panel"><h2>Thư viện của {data.settings.adminName}</h2><p>Quản lý album, sắp xếp ảnh và tải ảnh gốc ở một nơi.</p><div className="admin-toolbar"><button className="admin-primary" onClick={() => setSection("upload")}>Tải ảnh lên</button><button onClick={() => setSection("albums")}>Quản lý album</button></div></section>
           {data.photos.some(p => p.demo) && <p className="admin-muted">Thư viện hiện có ảnh mẫu lặp lại để minh họa bố cục. Ảnh bạn tải lên sẽ được lưu riêng, giữ nguyên file gốc.</p>}
-          <section className="admin-panel"><h2>Các album</h2>{data.albums.map(a => <button className="admin-album-row" key={a.slug} onClick={() => { setAlbumFilter(a.slug); setPage(0); setSection("photos"); }}><span>{a.name}</span><span>{data.photos.filter(p => p.album === a.slug).length} ảnh · {formatBytes(albumBytes(a.slug))}</span></button>)}</section>
+          <section className="admin-panel"><h2>Các album</h2>{data.albums.map(a => <button className="admin-album-row" key={a.slug} onClick={() => { setAlbumFilter(a.slug); setSection("photos"); }}><span>{a.name}</span><span>{data.photos.filter(p => p.album === a.slug).length} ảnh · {formatBytes(albumBytes(a.slug))}</span></button>)}</section>
           <R2Usage photos={data.photos} />
         </>}
         {section === "albums" && <>
@@ -243,15 +233,15 @@ export function AdminDashboard() {
           <div className="admin-album-grid">{data.albums.map(a => { const pictures = data.photos.filter(p => p.album === a.slug); return <article className="admin-panel" key={a.slug}>
             {pictures.find(isPhotoReady) ? <img src={getPhotoThumbnailUrl(pictures.find(isPhotoReady)!)} alt={a.name} /> : <div className="admin-empty">Chưa có ảnh</div>}
             <h3>{a.name}{a.hidden ? " · Đang ẩn" : ""}</h3><p>{a.time} · {pictures.length} ảnh · {formatBytes(albumBytes(a.slug))}</p><div className="admin-toolbar">
-              <button onClick={() => { setAlbumFilter(a.slug); setSection("photos"); setPage(0); }}>Xem ảnh</button>
+              <button onClick={() => { setAlbumFilter(a.slug); setSection("photos"); }}>Xem ảnh</button>
               <button disabled={!ready || busy} onClick={() => setEditor({ ...a })}>Sửa</button>
               <button disabled={!ready || busy || pictures.length > 0} title={pictures.length ? "Chuyển hoặc xóa ảnh trước khi xóa album" : "Xóa album trống"} onClick={() => setConfirm({ text: `Xóa album trống “${a.name}”?`, operation: { action: "deleteAlbum", slug: a.slug } })}>Xóa</button>
             </div></article>; })}</div>
         </>}
         {(section === "photos" || section === "downloads") && <>
-          <div className="admin-toolbar">{albumSelect(albumFilter, v => { setAlbumFilter(v); setPage(0); setSelected([]); }, true)}<input aria-label="Tìm ảnh" placeholder="Tìm tên ảnh…" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} /><span>{filtered.length} ảnh</span></div>
+          <div className="admin-toolbar">{albumSelect(albumFilter, v => { setAlbumFilter(v); setSelected([]); }, true)}<input aria-label="Tìm ảnh" placeholder="Tìm tên ảnh…" value={query} onChange={e => { setQuery(e.target.value); }} /><span>{filtered.length} ảnh</span></div>
           {section === "photos" && <div className="admin-toolbar">
-            <button onClick={() => setSelected(shown.every(p => selected.includes(p.id)) ? selected.filter(id => !shown.some(p => p.id === id)) : Array.from(new Set([...selected, ...shown.map(p => p.id)])))}>Chọn / bỏ chọn ảnh đang hiện</button><span>{selected.length} đã chọn</span>
+            <button onClick={() => setSelected(shown.every(p => selected.includes(p.id)) ? selected.filter(id => !shown.some(p => p.id === id)) : Array.from(new Set([...selected, ...shown.map(p => p.id)])))}>Chọn / bỏ chọn tất cả</button><span>{selected.length} đã chọn</span>
             <select aria-label="Chuyển ảnh đến album" value="" disabled={!ready || busy || !selected.length} onChange={e => { if (e.target.value) void save({ action: "movePhotos", ids: selected, album: e.target.value }); }}><option value="">Chuyển đến album…</option>{data.albums.map(a => <option key={a.slug} value={a.slug}>{a.name}</option>)}</select>
             <button disabled={!ready || busy || !selected.length} onClick={() => setConfirm({ text: `Xóa ${selected.length} ảnh khỏi thư viện? File gốc, thumbnail và preview sẽ bị xóa vĩnh viễn khỏi Cloudflare R2, không khôi phục được.`, operation: { action: "deletePhotos", ids: selected } })}>Xóa ảnh đã chọn</button>
           </div>}
@@ -260,7 +250,7 @@ export function AdminDashboard() {
             <div>{section === "photos" && <input type="checkbox" aria-label={`Chọn ${p.alt}`} checked={selected.includes(p.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids, p.id] : ids.filter(id => id !== p.id))} />}<span title={p.filename}>{p.filename}</span>{p.size ? <small className="admin-photo-size">{formatBytes(p.size)}</small> : null}<button aria-label={`Tải ${p.filename}`} onClick={() => void download(p)}><Download size={17} /></button></div>
           </article>)}</div>
           {!filtered.length && <p className="admin-empty">Không có ảnh phù hợp.</p>}
-          {hasMore && <div ref={loadMore} className="admin-empty" role="status">Đang tải thêm ảnh… ({shown.length}/{filtered.length})</div>}
+          
           {section === "downloads" && <section className="admin-panel"><h2>Lượt tải trong phiên này</h2>{history.length ? history.map((h, i) => <p key={i}>{h.name} · {h.status}</p>) : <p>Chưa có lượt tải. Chọn nút tải trên ảnh để lưu file gốc.</p>}</section>}
           <PhotoViewer photos={filtered} index={viewer} onIndex={setViewer} onDelete={p => { setViewer(null); setConfirm({ text: `Xóa ảnh “${p.alt}” khỏi thư viện? File gốc, thumbnail và preview sẽ bị xóa vĩnh viễn khỏi Cloudflare R2, không khôi phục được.`, operation: { action: "deletePhotos", ids: [p.id] } }); }} />
         </>}
