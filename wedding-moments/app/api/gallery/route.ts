@@ -9,8 +9,11 @@ export async function GET(request: Request) {
     // Signed R2 URLs rotate every window, so the window is part of the ETag.
     const etag = `"gallery-${library.revision}-${variantUrlWindow()}"`;
     // On Vercel the guest gallery is public: a 2s CDN cache lets hundreds of
-    // polling guests share one function call. Elsewhere it is per-user.
-    const headers = { "Cache-Control": process.env.VERCEL ? "public, max-age=0, s-maxage=2, stale-while-revalidate=5" : "private, no-cache", ETag: etag };
+    // polling guests share one function call, and stale-while-revalidate lets
+    // the first visitor after a quiet period get an instant answer while the
+    // CDN refreshes in the background (polling picks up the fresh copy).
+    // Safe for up to 1h: signed image URLs stay valid >= 18h. Elsewhere per-user.
+    const headers = { "Cache-Control": process.env.VERCEL ? "public, max-age=0, s-maxage=2, stale-while-revalidate=3600" : "private, no-cache", ETag: etag };
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
     const result = publicLibrary(library);
     if (process.env.VERCEL) {

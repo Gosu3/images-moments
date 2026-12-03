@@ -42,3 +42,12 @@ test('original download falls back to same-origin stream when R2 CORS blocks GET
   assert.equal(await (await fetchOriginal('https://r2.example/photo','photo')).text(),'original');
   assert.deepEqual(calls,['https://r2.example/photo','/api/photos/photo/download']);
 });
+
+test('guest gallery loads instantly: CDN serves stale while revalidating, client reuses its last copy', () => {
+  const route = readFileSync('app/api/gallery/route.ts', 'utf8');
+  assert.match(route, /s-maxage=2, stale-while-revalidate=3600/);
+  const hook = readFileSync('lib/use-library.ts', 'utf8');
+  assert.match(hook, /GALLERY_CACHE_MAX_AGE = 12 \* 3600 \* 1000/);
+  assert.match(hook, /const cached = admin \? null : readGalleryCache\(\)/);
+  assert.match(hook, /if \(!admin\) writeGalleryCache\(result\)/);
+});

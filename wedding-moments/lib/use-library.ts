@@ -4,6 +4,18 @@ import type { Library } from "./library-model";
 import { guestPollDelay } from "./poll-delay";
 import { sortPhotosByName } from "./photo-order";
 const emptyLibrary = (): Library => ({ albums: [], photos: [], settings: { adminName: "", title: "" }, revision: 0 });
+// Guests see the last gallery they loaded instantly on return, then it refreshes.
+// Signed image URLs inside stay valid >= 18h, so only reuse a copy < 12h old.
+const GALLERY_CACHE = "wm-gallery-cache-v1", GALLERY_CACHE_MAX_AGE = 12 * 3600 * 1000;
+function readGalleryCache(): Library | null {
+  try {
+    const cached = JSON.parse(localStorage.getItem(GALLERY_CACHE) || "null") as { savedAt: number; library: Library } | null;
+    return cached && Date.now() - cached.savedAt < GALLERY_CACHE_MAX_AGE && Array.isArray(cached.library?.photos) ? cached.library : null;
+  } catch { return null; }
+}
+function writeGalleryCache(library: Library) {
+  try { localStorage.setItem(GALLERY_CACHE, JSON.stringify({ savedAt: Date.now(), library })); } catch { /* storage full or disabled */ }
+}
 export function useLibrary(admin = false) {
   // Start empty (not the demo album list) so nothing flashes before real data arrives.
   const [data, setData] = useState<Library>(emptyLibrary);
@@ -31,6 +43,7 @@ export function useLibrary(admin = false) {
       }
       etag.current = response.headers.get("etag") || "";
       if (result.revision !== lastRevision.current) { lastRevision.current = result.revision; changedAt.current = Date.now(); }
+      if (!admin) writeGalleryCache(result);
       setData(previous => result.revision < previous.revision ? previous : { ...result, photos: sortPhotosByName(result.photos.filter(p => p.status !== "deleted")) }); setError(""); setAuthRequired(false); setReady(true);
     } catch (e) { setError((e as Error).message); }
     finally { inFlight.current = false; }
@@ -38,7 +51,9 @@ export function useLibrary(admin = false) {
   // reload synchronizes an external HTTP resource; its state updates occur
   // after await, not synchronously during the effect.
   useEffect(() => {
+    const cached = admin ? null : readGalleryCache();
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (cached) { setData({ ...cached, photos: sortPhotosByName(cached.photos.filter(p => p.status !== "deleted")) }); setReady(true); }
     void reload();
     const refresh = () => { if (document.visibilityState === "visible") void reload(); };
     let timer: ReturnType<typeof setTimeout>;
